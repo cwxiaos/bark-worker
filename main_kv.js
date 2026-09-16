@@ -380,7 +380,7 @@ class Handler {
             if (!deviceToken) {
                 return new Response(JSON.stringify({
                     'code': 400,
-                    'message': 'device token invalid',
+                    'message': 'failed to get device token: device token invalid',
                     'timestamp': util.getTimestamp(),
                 }), {
                     status: 400,
