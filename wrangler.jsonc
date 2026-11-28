@@ -20,7 +20,7 @@
         "ALLOW_NEW_DEVICE": "true",
         "ALLOW_QUERY_NUMS": "true",
         "ROOT_PATH": "/",
-        "DATABASE_INITIALIZED_FLAG": "true",
+        // "DATABASE_INITIALIZED_FLAG": "true",
         // "BASIC_AUTH": "",
     }
 }

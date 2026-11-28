@@ -3,7 +3,8 @@ name: Deploy
 on:
   push:
     branches:
-      - main
+      # If you want to use Github Action for deploying each time you commited, uncomment this
+      # - master
   workflow_dispatch:
     inputs:
       CLOUDFLARE_ACCOUNT_ID:

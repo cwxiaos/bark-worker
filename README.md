@@ -12,8 +12,8 @@ English | **[中文文档](README.zh.md)**
 <!-- > [!NOTE]
 > Device token may change, the previous way to use multi-key or key alias may be unavailable, refer to [Tips](doc/tips.md) for more details. -->
 
-> [!NOTE]
-> KV Version will probably not support MCP due to limited quota, but if the MCP route can be optimized to some extent, there may have MCP support in KV version.
+<!-- > [!NOTE]
+> KV Version will probably not support MCP due to limited quota, but if the MCP route can be optimized to some extent, there may have MCP support in KV version. -->
 
 > [!NOTE]
 > Batch Push has the highest priority, if `device_keys` is specified and not empty, `device_key` will be ignored, in both V1 and V2 APIs.
@@ -36,13 +36,14 @@ Bark-Worker is a [Bark-Server](https://github.com/Finb/bark-server) implenmentio
     - `healthz`
     - `info`
     - `push`
+    - `mcp`
 - Path based parameters resolve
 - Easy to deploy, Cheap to use and Convenient to manage
 
 ## Setup
 
 > [!NOTE]
-> Select one, D1 or KV Version are both available. D1 Version is recommended for its higher usage than KV Version
+> Select one, D1 or KV Version are both available. D1 Version is recommended for its higher quota than KV Version
 
 <!-- > [!CAUTION]
 > After Cloudflare D1 is not in Beta, KV Version maybe deprecated. -->
