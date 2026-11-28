@@ -292,10 +292,10 @@ async function handleRequest(request, env, ctx) {
 
 class Handler {
     constructor(db, options) {
-        this.version = 'v2.3.4'
-        this.build = '2026-09-12 17:45:41'
+        this.version = 'v2.3.6'
+        this.build = '2026-11-28 23:34:28'
         this.arch = 'js'
-        this.commit = '3db0918856d5aca4d141300c84d5c7a9f851ba44'
+        this.commit = '4df42322baa1e293220524d271a9b2a3fd25e940'
         this.allowNewDevice = options.allowNewDevice
         this.allowQueryNums = options.allowQueryNums
 
