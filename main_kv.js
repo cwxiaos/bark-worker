@@ -17,7 +17,33 @@ async function handleRequest(request, env, ctx) {
 
     switch (realPathname) {
         case '/register': {
-            return handler.register(searchParams)
+            const contentType = request.headers.get('content-type') || ''
+            let requestBody = {}
+            
+            try {
+                if (contentType.includes('application/json')) {
+                    const body = await request.json()
+                    Object.keys(body).forEach(key => { requestBody[key.toLowerCase()] = body[key] })
+                } else if (contentType.includes('application/x-www-form-urlencoded')) {
+                    const formData = await request.formData()
+                    formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
+                } else {
+                    searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
+                }
+            } catch (error) {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': `request bind failed: ${error}`,
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            return handler.register(requestBody)
         }
         case '/ping': {
             return handler.ping(searchParams)
@@ -51,18 +77,18 @@ async function handleRequest(request, env, ctx) {
                     })
                 }
 
-                const contentType = request.headers.get('content-type')
+                const contentType = request.headers.get('content-type') || ''
                 let requestBody = {}
 
                 try {
-                    if (contentType && contentType.includes('application/json')) {
+                    if (contentType.includes('application/json')) {
                         requestBody = await request.json()
 
                         requestBody = Object.keys(requestBody).reduce((obj, key) => {
                             obj[key.toLowerCase()] = requestBody[key]
                             return obj
                         }, {})
-                    }else if (contentType && contentType.includes('application/x-www-form-urlencoded')){
+                    }else if (contentType.includes('application/x-www-form-urlencoded')){
                         const formData = await request.formData()
                         formData.forEach((value, key) => {requestBody[key.toLowerCase()] = value})
 
@@ -256,8 +282,9 @@ class Handler {
         this.allowQueryNums = options.allowQueryNums
         
         this.register = async (parameters) => {
-            const deviceToken = parameters.get('devicetoken')
-            let key = parameters.get('key')
+            const deviceToken = parameters.device_token || parameters.devicetoken
+            let key = parameters.device_key || parameters.key
+            const deviceType = (parameters.device_type || 'ios').toLowerCase()
 
             if (!deviceToken) {
                 return new Response(JSON.stringify({
@@ -285,6 +312,19 @@ class Handler {
                 })
             }
 
+            if (deviceType !== 'ios' && deviceType !== 'watchos') {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': `invalid device type: ${parameters.device_type}`,
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json'
+                    }
+                })
+            }
+
             if (!(key && await db.deviceTokenByKey(key) != undefined)) {
                 if (this.allowNewDevice) {
                     key = await util.newShortUUID()
@@ -301,7 +341,7 @@ class Handler {
                 }
             }
 
-            await db.saveDeviceTokenByKey(key, deviceToken)
+            await db.saveDeviceTokenByKey(key, deviceToken, deviceType)
 
             return new Response(JSON.stringify({
                 'code': 200,
@@ -311,6 +351,7 @@ class Handler {
                     'key': key,
                     'device_key': key,
                     'device_token': deviceToken,
+                    'device_type': deviceType,
                 },
             }), {
                 status: 200,
@@ -362,9 +403,9 @@ class Handler {
         }
 
         this.push = async (parameters) => {
-            const deviceToken = await db.deviceTokenByKey(parameters.device_key)
+            const deviceInfo = await db.deviceTokenByKey(parameters.device_key)
 
-            if (deviceToken === undefined) {
+            if (deviceInfo === undefined) {
                 return new Response(JSON.stringify({
                     'code': 400,
                     'message': `failed to get device token: failed to get [${parameters.device_key}] device token from database`,
@@ -377,7 +418,7 @@ class Handler {
                 })
             }
 
-            if (!deviceToken) {
+            if (!deviceInfo.token) {
                 return new Response(JSON.stringify({
                     'code': 400,
                     'message': 'failed to get device token: device token invalid',
@@ -479,8 +520,10 @@ class Handler {
                 'ttl': ttl,
             }
 
+            const apns = new APNs(db)
+
             const headers = {
-                'apns-topic': undefined,
+                'apns-topic':  (deviceInfo.type === 'ios') ? apns.TOPIC : apns.WATCH_TOPIC,
                 'apns-id': undefined,
                 'apns-collapse-id': id,
                 'apns-priority': undefined,
@@ -488,8 +531,7 @@ class Handler {
                 'apns-push-type': (_delete) ? 'background' : 'alert',
             }
 
-            const apns = new APNs(db)
-            const response = await apns.push(deviceToken, headers, aps)
+            const response = await apns.push(deviceInfo.token, headers, aps)
 
             if (response.status === 200) {
                 return new Response(JSON.stringify({
@@ -533,6 +575,10 @@ class Handler {
 
 class APNs {
     constructor(db) {
+        this.TOPIC = 'me.fin.bark'
+        this.WATCH_TOPIC = 'me.fin.bark.watch'
+        this.APNS_HOST_NAME = 'api.push.apple.com'
+
         const generateAuthToken = async () => {
             const TOKEN_KEY = `
             -----BEGIN PRIVATE KEY-----
@@ -579,14 +625,12 @@ class APNs {
         }
 
         this.push = async (deviceToken, headers, aps) => {
-            const TOPIC = 'me.fin.bark'
-            const APNS_HOST_NAME = 'api.push.apple.com'
             const AUTHENTICATION_TOKEN = await getAuthToken()
 
-            return await fetch(`https://${APNS_HOST_NAME}/3/device/${deviceToken}`, {
+            return await fetch(`https://${this.APNS_HOST_NAME}/3/device/${deviceToken}`, {
                 method: 'POST',
                 headers: JSON.parse(JSON.stringify({
-                    'apns-topic': headers['apns-topic'] || TOPIC,
+                    'apns-topic': headers['apns-topic'] || this.TOPIC,
                     'apns-id': headers['apns-id'] || undefined,
                     'apns-collapse-id': headers['apns-collapse-id'] || undefined,
                     'apns-priority': (headers['apns-priority'] > 0) ? headers['apns-priority'] : undefined,
@@ -602,7 +646,7 @@ class APNs {
 }
 
 let cachedAuthToken = {}
-let cachedDeviceToken = {}
+let cachedDeviceInfo = {}
 
 class Database {
     constructor(env) {
@@ -617,39 +661,67 @@ class Database {
         this.deviceTokenByKey = async (key) => {
             const device_key = (key || '').replace(/[^a-zA-Z0-9]/g, '') || '_PLACE_HOLDER_'
 
-            if (device_key && cachedDeviceToken[device_key]) {
-                return cachedDeviceToken[device_key]
+            if (device_key && cachedDeviceInfo[device_key]) {
+                return cachedDeviceInfo[device_key]
             }
 
-            const deviceToken = await kvStorage.get(device_key)
+            const rawValue = await kvStorage.get(device_key)
+            if (!rawValue) { return undefined }
 
-            if (deviceToken) {
-                cachedDeviceToken[device_key] = deviceToken
+            let deviceInfo
+            try {
+                deviceInfo = JSON.parse(rawValue)
+                if (typeof deviceInfo !== 'object') {
+                    deviceInfo = {
+                        'token': deviceInfo,
+                        'type': 'ios',
+                    }
+                }
+            } catch (error) {
+                deviceInfo = {
+                    'token': rawValue,
+                    'type': 'ios',
+                }
             }
 
-            return deviceToken
+            deviceInfo.type = deviceInfo.type || 'ios'
+            cachedDeviceInfo[device_key] = deviceInfo
+
+            return deviceInfo
         }
 
-        this.saveDeviceTokenByKey = async (key, token) => {
+        this.saveDeviceTokenByKey = async (key, token, deviceType) => {
+            const timestamp = util.getTimestamp()
             const device_token = (token || '').replace(/[^a-z0-9]/g, '') || ''
-            const deviceToken = await kvStorage.put(key, device_token)
 
-            if (device_token === '') {
-                delete cachedDeviceToken[key]
-            } else {
-                cachedDeviceToken[key] = device_token
+            const deviceInfo = {
+                token: device_token,
+                type: deviceType,
+                updated_at: timestamp
             }
 
-            return await deviceToken
+            await kvStorage.put(key, JSON.stringify({
+                token: device_token,
+                type: deviceType,
+                updated_at: timestamp
+            }))
+
+            if (device_token === '') {
+                delete cachedDeviceInfo[key]
+            } else {
+                cachedDeviceInfo[key] = deviceInfo
+            }
+
+            return deviceInfo
         }
 
         this.deleteDeviceByKey = async (key) => {
             const device_key = (key || '').replace(/[^a-zA-Z0-9]/g, '') || '_PLACE_HOLDER_'
-            const deviceToken = await kvStorage.delete(device_key)
+            const deviceInfo = await kvStorage.delete(device_key)
 
-            delete cachedDeviceToken[device_key]
+            delete cachedDeviceInfo[device_key]
 
-            return await deviceToken
+            return deviceInfo
         }
 
         this.saveAuthorizationToken = async (token) => {
@@ -668,7 +740,8 @@ class Database {
         }
 
         this.authorizationToken = async () => {
-            if (cachedAuthToken && (util.getTimestamp() - cachedAuthToken.timestamp < 3000)) {
+            const timestamp = util.getTimestamp()
+            if (cachedAuthToken && (timestamp - cachedAuthToken.timestamp < 3000)) {
                 return cachedAuthToken.token
             }
 

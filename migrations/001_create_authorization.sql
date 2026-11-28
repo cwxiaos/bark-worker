@@ -1,1 +1,5 @@
-CREATE TABLE IF NOT EXISTS `authorization` (`id` INTEGER PRIMARY KEY, `token` VARCHAR(255) NOT NULL, `time` VARCHAR(255) NOT NULL);
+CREATE TABLE IF NOT EXISTS `authorization` (
+    `id` INTEGER PRIMARY KEY,
+    `token` VARCHAR(255) NOT NULL,
+    `time` VARCHAR(255) NOT NULL
+);
