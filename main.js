@@ -293,9 +293,9 @@ async function handleRequest(request, env, ctx) {
 class Handler {
     constructor(db, options) {
         this.version = 'v2.3.6'
-        this.build = '2026-11-28 23:34:28'
+        this.build = '2026-11-28 23:57:59'
         this.arch = 'js'
-        this.commit = '4df42322baa1e293220524d271a9b2a3fd25e940'
+        this.commit = '5e53d1423eb57d5e8254c8698ebaabec1bd1b1eb'
         this.allowNewDevice = options.allowNewDevice
         this.allowQueryNums = options.allowQueryNums
 
@@ -573,7 +573,7 @@ class Handler {
                 }
 
                 if ((response.status === 410) || ((response.status === 400) && (message.includes('BadDeviceToken')))) {
-                    await db.saveDeviceTokenByKey(parameters.device_key, '')
+                    await db.saveDeviceTokenByKey(parameters.device_key, '', deviceInfo.type)
                 }
 
                 return new Response(JSON.stringify({
@@ -1003,8 +1003,8 @@ class Database {
 
             if (result.results.length > 0) {
                 const deviceInfo = {
-                    token: result.results[0].token,
-                    type: result.results[0].device_type || 'ios',
+                    'token': result.results[0].token,
+                    'type': result.results[0].device_type || 'ios',
                 }
                 
                 cachedDeviceInfo[device_key] = deviceInfo
@@ -1118,11 +1118,11 @@ class Database {
                 cachedMCPSession[sessionId].last_seen = lastSeen ?? timestamp
             } else {
                 cachedMCPSession[sessionId] = {
-                    id: sessionId,
-                    device_key: deviceKey || null,
-                    initialized: initialized ? 1 : 0,
-                    created_at: timestamp,
-                    last_seen: lastSeen ?? timestamp
+                    'id': sessionId,
+                    'device_key': deviceKey || null,
+                    'initialized': initialized ? 1 : 0,
+                    'created_at': timestamp,
+                    'last_seen': lastSeen ?? timestamp,
                 }
             }
 
