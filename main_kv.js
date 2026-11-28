@@ -81,6 +81,10 @@ async function handleRequest(request, env, ctx) {
             const pathParts = realPathname.split('/')
 
             if (pathParts[1]) {
+                if (pathParts[1] === 'register') {
+                    return handler.registerCheck(pathParts[2])
+                }
+
                 if (!util.validateBasicAuth(request, basicAuth)) {
                     return new Response('Unauthorized', {
                         status: 401,
@@ -293,9 +297,9 @@ async function handleRequest(request, env, ctx) {
 class Handler {
     constructor(db, options) {
         this.version = 'v2.3.6'
-        this.build = '2026-11-28 23:57:59'
+        this.build = '2026-11-29 00:25:39'
         this.arch = 'js'
-        this.commit = '5e53d1423eb57d5e8254c8698ebaabec1bd1b1eb'
+        this.commit = '1708a0ff9a1153c5570402970f4373ae938f700b'
         this.allowNewDevice = options.allowNewDevice
         this.allowQueryNums = options.allowQueryNums
 
@@ -376,6 +380,58 @@ class Handler {
                 headers: {
                     'content-type': 'application/json',
                 }
+            })
+        }
+
+        this.registerCheck = async (parameters) => {
+            if (!parameters) {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': 'device key is empty',
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json'
+                    }
+                })
+            }
+
+            const deviceInfo = await db.deviceTokenByKey(parameters)
+            
+            if (deviceInfo === undefined) {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': `failed to get [${parameters}] device token from database`,
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            if (!deviceInfo.token) {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': 'device token invalid',
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            return new Response(JSON.stringify({
+                'code': 200,
+                'message': 'success',
+                'timestamp': util.getTimestamp(),
+            }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
             })
         }
 
