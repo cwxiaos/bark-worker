@@ -1094,6 +1094,8 @@ class Database {
                 }
             }
 
+            if (!sessionId) { return undefined }
+
             const query = 'SELECT `id`, `device_key`, `initialized`, `created_at`, `last_seen` FROM `sessions` WHERE `id` = ? AND `last_seen` > ? AND `created_at` > ?'
             const result = await db.prepare(query).bind(sessionId, timestamp - 3600, timestamp - 86400).run()
 

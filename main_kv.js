@@ -11,7 +11,9 @@ async function handleRequest(request, env, ctx) {
     const basicAuth = env.BASIC_AUTH
 
     const db = new Database(env)
-    const {searchParams, pathname} = new URL(request.url)
+    ctx.waitUntil(db.cleanupExpiredSessions())
+
+    const { searchParams, pathname } = new URL(request.url)
     const handler = new Handler(db, { allowNewDevice, allowQueryNums })
     const realPathname = pathname.replace((new RegExp('^' + rootPath.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'))), '/')
 
@@ -63,6 +65,18 @@ async function handleRequest(request, env, ctx) {
             }
             return handler.info(searchParams)
         }
+        case '/mcp': {
+            if (!util.validateBasicAuth(request, basicAuth)) {
+                return new Response('Unauthorized', {
+                    status: 401,
+                    headers: {
+                        'content-type': 'text/plain',
+                        'WWW-Authenticate': 'Basic realm="Bark"',
+                    }
+                })
+            }
+            return handler.mcp(request, undefined)
+        }
         default: {
             const pathParts = realPathname.split('/')
 
@@ -77,6 +91,10 @@ async function handleRequest(request, env, ctx) {
                     })
                 }
 
+                if (pathParts[1] === 'mcp') {
+                    return handler.mcp(request, pathParts[2])
+                }
+
                 const contentType = request.headers.get('content-type') || ''
                 let requestBody = {}
 
@@ -88,25 +106,25 @@ async function handleRequest(request, env, ctx) {
                             obj[key.toLowerCase()] = requestBody[key]
                             return obj
                         }, {})
-                    }else if (contentType.includes('application/x-www-form-urlencoded')){
+                    } else if (contentType.includes('application/x-www-form-urlencoded')) {
                         const formData = await request.formData()
-                        formData.forEach((value, key) => {requestBody[key.toLowerCase()] = value})
+                        formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
 
                         try {
                             if (requestBody.title) {
-                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\\+', '%20'))
+                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\+', '%20'))
                             }
-                            
+
                             if (requestBody.subtitle) {
-                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\\+', '%20'))
+                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\+', '%20'))
                             }
-                            
+
                             if (requestBody.body) {
-                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\\+', '%20'))
+                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\+', '%20'))
                             }
 
                             if (requestBody.markdown) {
-                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\\+', '%20'))
+                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\+', '%20'))
                             }
                         } catch (error) {
                             return new Response(JSON.stringify({
@@ -120,8 +138,8 @@ async function handleRequest(request, env, ctx) {
                                 }
                             })
                         }
-                    }else{
-                        searchParams.forEach((value, key) => {requestBody[key.toLowerCase()] = value})
+                    } else {
+                        searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
 
                         if (pathParts.length === 3) {
                             requestBody.body = pathParts[2]
@@ -147,19 +165,19 @@ async function handleRequest(request, env, ctx) {
 
                         try {
                             if (requestBody.title) {
-                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\\+','%20'))
+                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\+', '%20'))
                             }
-                            
+
                             if (requestBody.subtitle) {
-                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\\+','%20'))
+                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\+', '%20'))
                             }
-                            
+
                             if (requestBody.body) {
-                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\\+','%20'))
+                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\+', '%20'))
                             }
 
                             if (requestBody.markdown) {
-                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\\+','%20'))
+                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\+', '%20'))
                             }
                         } catch (error) {
                             return new Response(JSON.stringify({
@@ -212,7 +230,7 @@ async function handleRequest(request, env, ctx) {
                                 }
                             }
 
-                            const response = await handler.push({...requestBody, device_key})
+                            const response = await handler.push({ ...requestBody, device_key })
                             const responseBody = await response.json()
                             return {
                                 code: response.status,
@@ -280,7 +298,7 @@ class Handler {
         this.commit = '3db0918856d5aca4d141300c84d5c7a9f851ba44'
         this.allowNewDevice = options.allowNewDevice
         this.allowQueryNums = options.allowQueryNums
-        
+
         this.register = async (parameters) => {
             const deviceToken = parameters.device_token || parameters.devicetoken
             let key = parameters.device_key || parameters.key
@@ -462,7 +480,7 @@ class Handler {
             const _delete = parameters.delete || undefined
             const markdown = parameters.markdown || undefined
             const ttl = parameters.ttl || undefined
-            
+
             // https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification
             const aps = {
                 'aps': (_delete) ? {
@@ -530,7 +548,7 @@ class Handler {
                 'apns-expiration': undefined,
                 'apns-push-type': (_delete) ? 'background' : 'alert',
             }
-
+            
             const response = await apns.push(deviceInfo.token, headers, aps)
 
             if (response.status === 200) {
@@ -547,7 +565,7 @@ class Handler {
             } else {
                 let message
                 const responseText = await response.text()
-                
+
                 try {
                     message = JSON.parse(responseText).reason
                 } catch (err) {
@@ -568,6 +586,308 @@ class Handler {
                         'content-type': 'application/json',
                     }
                 })
+            }
+        }
+
+        this.mcp = async (request, deviceKey) => {
+            if (request.method === 'DELETE') {
+                const sessionId = request.headers.get('mcp-session-id')
+                if (sessionId) {
+                    await db.deleteSessionBySessionID(sessionId)
+                }
+                return new Response(null, {
+                    status: 200
+                })
+            }
+
+            if (request.method !== 'POST') {
+                return new Response(JSON.stringify({
+                    'jsonrpc': '2.0',
+                    'id': null,
+                    'error': {
+                        'code': -32700,
+                        'message': 'Method not allowed',
+                    }
+                }), {
+                    status: 200,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            let body = {}
+            try {
+                body = await request.json()
+            } catch (err) {
+                return new Response(JSON.stringify({
+                    'jsonrpc': '2.0',
+                    'id': null,
+                    'error': {
+                        'code': -32700,
+                        'message': 'request body is not valid json',
+                    }
+                }), {
+                    status: 200,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            const {
+                jsonrpc,
+                id,
+                method,
+                params,
+            } = body
+
+            if (jsonrpc !== '2.0') {
+                return new Response(JSON.stringify({
+                    'jsonrpc': '2.0',
+                    'id': id || null,
+                    'error': {
+                        'code': -32600,
+                        'message': 'Invalid Request',
+                    }
+                }), {
+                    status: 200,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            switch (method) {
+                case 'initialize': {
+                    const sessionId = await util.newMCPSessionUUID()
+                    await db.saveSessionBySessionID(sessionId, deviceKey, true, null)
+
+                    return new Response(JSON.stringify({
+                        'jsonrpc': '2.0',
+                        'id': id,
+                        'result': {
+                            'protocolVersion': '2025-03-26',
+                            'capabilities': {
+                                'tools': {
+                                    'listChanged': true,
+                                },
+                            },
+                            'serverInfo': {
+                               'name': deviceKey ? 'Bark MCP Server (Specific)' : 'Bark MCP Server',
+                                'version': this.version,
+                            },
+                        }
+                    }), {
+                        status: 200,
+                        headers: {
+                            'content-type': 'application/json',
+                            'mcp-session-id': sessionId,
+                        }
+                    })
+                }
+                case 'notifications/initialized': {
+                    const sessionId = request.headers.get('mcp-session-id')
+                    const session = await db.sessionBySessionID(sessionId)
+                    
+                    if (!session) {
+                        return new Response(null, {
+                            status: 400
+                        })
+                    }
+                    
+                    await db.saveSessionBySessionID(session.id, session.device_key, true, undefined)
+
+                    return new Response(null, {
+                        status: 202
+                    })
+                }
+                case 'tools/list': {
+                    const sessionId = request.headers.get('mcp-session-id')
+                    const session = await db.sessionBySessionID(sessionId)
+                    
+                    if (!session) {
+                        return new Response('Invalid session ID', {
+                            status: 400,
+                            headers: {
+                                'content-type': 'text/plain',
+                            }
+                        })
+                    }
+
+                    await db.saveSessionBySessionID(session.id, session.device_key, true, undefined)
+
+                    const sessionDeviceKey = session.device_key
+                    const required = sessionDeviceKey ? [] : ['device_key']
+
+                    const properties = {
+                        'title':        { 'type': 'string', 'description': 'Notification title' },
+                        'subtitle':     { 'type': 'string', 'description': 'Notification subtitle' },
+                        'body':         { 'type': 'string', 'description': 'Notification content' },
+                        'markdown':     { 'type': 'string', 'description': 'Markdown content, overrides body' },
+                        'level':        { 'type': 'string', 'description': 'Notification level', 'enum': ['critical', 'active', 'timeSensitive', 'passive'] },
+                        'volume':       { 'type': 'number', 'description': 'Alert volume (0–10)', 'minimum': 0, 'maximum': 10, 'default': 5 },
+                        'badge':        { 'type': 'number', 'description': 'Badge number' },
+                        'call':         { 'type': 'string', 'description': "Set to '1' to repeat ringtone" },
+                        'sound':        { 'type': 'string', 'description': 'Notification sound name' },
+                        'icon':         { 'type': 'string', 'description': 'Notification icon URL' },
+                        'image':        { 'type': 'string', 'description': 'Notification image URL' },
+                        'group':        { 'type': 'string', 'description': 'Notification group' },
+                        'isArchive':    { 'type': 'string', 'description': "Set to '1' to archive, other value to skip" },
+                        'ttl':          { 'type': 'number', 'description': 'Time to live in seconds for archived messages; expired items are automatically deleted' },
+                        'url':          { 'type': 'string', 'description': 'Click action URL' },
+                        'copy':         { 'type': 'string', 'description': 'Text to copy on copy action' },
+                        'device_key': sessionDeviceKey ? undefined : { 'type': 'string', 'description': 'Device key' },
+                    }
+
+                    return new Response(JSON.stringify({
+                        'jsonrpc': '2.0',
+                        'id': id,
+                        'result': {
+                            'tools': [
+                                {   
+                                    'annotations': {
+                                        'readOnlyHint': false,
+                                        'destructiveHint': true,
+                                        'idempotentHint': false,
+                                        'openWorldHint': true
+                                    },
+                                    'name': 'notify',
+                                    'description': 'Send a notification to a device via Bark',
+                                    'inputSchema': {
+                                        'type': 'object',
+                                        'properties': properties,
+                                        ...(required.length > 0 ? { required } : {})
+                                    },
+                                },
+                            ]
+                        }
+                    }), {
+                        status: 200,
+                        headers: {
+                            'content-type': 'application/json',
+                        }
+                    })
+                }
+                case 'tools/call': {
+                    const sessionId = request.headers.get('mcp-session-id')
+                    const session = await db.sessionBySessionID(sessionId)
+                    
+                    if (!session) {
+                        return new Response('Invalid session ID', {
+                            status: 400,
+                            headers: {
+                                'content-type': 'text/plain',
+                            }
+                        })
+                    }
+
+                    await db.saveSessionBySessionID(session.id, session.device_key, true, undefined)
+
+                    const { name, arguments: args = {} } = params || {}
+
+                    if (name !== 'notify') {
+                        return new Response(JSON.stringify({
+                            'jsonrpc': '2.0',
+                            'id': id,
+                            'error': {
+                                'code': -32602,
+                                'message': `tool '${name}' not found: tool not found`,
+                            }
+                        }), {
+                            status: 200,
+                            headers: {
+                                'content-type': 'application/json',
+                            }
+                        })
+                    }
+
+                    const _deviceKey = session.device_key || args.device_key || ''
+                    if (!_deviceKey) {
+                        return new Response(JSON.stringify({
+                            'jsonrpc': '2.0',
+                            'id': id,
+                            'result': {
+                                'content': [
+                                    {
+                                        'type': 'text',
+                                        'text': 'device_key is required',
+                                    }
+                                ],
+                                'isError': true,
+                            }
+                        }), {
+                            status: 200,
+                            headers: {
+                                'content-type': 'application/json',
+                            }
+                        })
+                    }
+                    
+                    const parameters = { ...args, 'device_key': _deviceKey }
+                    const pushParams = Object.keys(parameters).reduce((obj, key) => {
+                        obj[key.toLowerCase()] = parameters[key]
+                        return obj
+                    }, {})
+
+                    const response = await this.push(pushParams)
+                    const responseBody = await response.json()
+
+                    if (response.status === 200) {
+                        return new Response(JSON.stringify({
+                            'jsonrpc': '2.0',
+                            'id': id,
+                            'result': {
+                                'content': [
+                                    {
+                                        'type': 'text',
+                                        'text': 'Notification sent successfully',
+                                    }
+                                ]
+                            }
+                        }), {
+                            status: 200,
+                            headers: {
+                                'content-type': 'application/json',
+                            }
+                        })
+                    }
+
+                    return new Response(JSON.stringify({
+                        'jsonrpc': '2.0',
+                        'id': id,
+                        'result': {
+                            'content': [
+                                {
+                                    'type': 'text',
+                                    'text': `Failed to send notification: ${responseBody.message}`,
+                                }
+                            ],
+                            'isError': true,
+                        }
+                    }), {
+                        status: 200,
+                        headers: {
+                            'content-type': 'application/json',
+                        }
+                    })
+
+                }
+                default: {
+                    return new Response(JSON.stringify({
+                        'jsonrpc': '2.0',
+                        'id': id || null,
+                        'error': {
+                            'code': -32601,
+                            'message': `Method not found: ${method}`,
+                        }
+                    }), {
+                        status: 200,
+                        headers: {
+                            'content-type': 'application/json',
+                        }
+                    })
+                }
             }
         }
     }
@@ -647,6 +967,7 @@ class APNs {
 
 let cachedAuthToken = {}
 let cachedDeviceInfo = {}
+let cachedMCPSession = {}
 
 class Database {
     constructor(env) {
@@ -757,6 +1078,71 @@ class Database {
 
             return undefined
         }
+
+        this.sessionBySessionID = async (sessionId) => {
+            const timestamp = util.getTimestamp()
+
+            if (sessionId && cachedMCPSession[sessionId]) {
+                const session = cachedMCPSession[sessionId]
+                if (session.last_seen > timestamp - 3600 && session.created_at > timestamp - 86400) {
+                    return session
+                } else {
+                    delete cachedMCPSession[sessionId]
+                }
+            }
+
+            if (!sessionId) { return undefined }
+
+            const result = await kvStorage.get(sessionId, 'json')
+            if (result) {
+                cachedMCPSession[sessionId] = result
+                return result
+            }
+
+            return undefined
+        }
+
+        this.saveSessionBySessionID = async (sessionId, deviceKey, initialized, lastSeen) => {
+            const timestamp = util.getTimestamp()
+            
+            let createdAt = timestamp
+            if (cachedMCPSession[sessionId]) {
+                createdAt = cachedMCPSession[sessionId].created_at
+            }
+
+            const sessionData = {
+                id: sessionId,
+                device_key: deviceKey || null,
+                initialized: initialized ? 1 : 0,
+                created_at: createdAt, 
+                last_seen: lastSeen ?? timestamp
+            }
+
+            cachedMCPSession[sessionId] = sessionData
+
+            await kvStorage.put(sessionId, JSON.stringify(sessionData), { expirationTtl: 86400 })
+
+            return sessionData
+        }
+
+        this.deleteSessionBySessionID = async (sessionId) => {
+            if (sessionId) {
+                await kvStorage.delete(sessionId)
+                delete cachedMCPSession[sessionId] 
+            }
+        }
+
+        this.cleanupExpiredSessions = async () => {
+            const timestamp = util.getTimestamp()
+
+            for (const id in cachedMCPSession) {
+                const session = cachedMCPSession[id]
+                if (session.last_seen < timestamp - 3600 || session.created_at < timestamp - 86400) {
+                    delete cachedMCPSession[id]
+                }
+            }
+            return true
+        }
     }
 }
 
@@ -782,6 +1168,12 @@ class Util {
             const hashArray = Array.from(new Uint8Array(hashBuffer))
 
             return btoa(String.fromCharCode(...hashArray)).replace(/[^a-zA-Z0-9]|[lIO01]/g, '').slice(0, 22)
+        }
+
+        this.newMCPSessionUUID = async () => {
+            const uuid = crypto.randomUUID()
+            
+            return `mcp-session-${uuid}`
         }
 
         const constantTimeCompare = (a, b) => {
