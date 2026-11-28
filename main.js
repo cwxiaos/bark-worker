@@ -541,7 +541,7 @@ class Handler {
             const apns = new APNs(db)
 
             const headers = {
-                'apns-topic':  (deviceInfo.type === 'ios') ? apns.TOPIC : apns.WATCH_TOPIC,
+                'apns-topic':  (deviceInfo.type === 'watchos') ? apns.WATCH_TOPIC : apns.TOPIC,
                 'apns-id': undefined,
                 'apns-collapse-id': id,
                 'apns-priority': undefined,
