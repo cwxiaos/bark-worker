@@ -657,18 +657,9 @@ class Handler {
             }
 
             if (request.method !== 'POST') {
-                return new Response(JSON.stringify({
-                    'jsonrpc': '2.0',
-                    'id': null,
-                    'error': {
-                        'code': -32700,
-                        'message': 'Method not allowed',
-                    }
-                }), {
-                    status: 200,
-                    headers: {
-                        'content-type': 'application/json',
-                    }
+                return new Response(null, {
+                    status: 405,
+                    headers: { 'Allow': 'POST, DELETE' },
                 })
             }
 
