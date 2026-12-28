@@ -4,6 +4,10 @@ export default {
     }
 }
 
+function decodePathSegment(value) {
+    return decodeURIComponent(value.replaceAll('+', '%20'))
+}
+
 async function handleRequest(request, env, ctx) {
     const allowNewDevice = env.ALLOW_NEW_DEVICE !== undefined ? (env.ALLOW_NEW_DEVICE === 'false' ? false : Boolean(env.ALLOW_NEW_DEVICE)) : true
     const allowQueryNums = env.ALLOW_QUERY_NUMS !== undefined ? (env.ALLOW_QUERY_NUMS === 'false' ? false : Boolean(env.ALLOW_QUERY_NUMS)) : true
@@ -113,47 +117,18 @@ async function handleRequest(request, env, ctx) {
                     } else if (contentType.includes('application/x-www-form-urlencoded')) {
                         const formData = await request.formData()
                         formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
-
-                        try {
-                            if (requestBody.title) {
-                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.subtitle) {
-                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.body) {
-                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.markdown) {
-                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\+', '%20'))
-                            }
-                        } catch (error) {
-                            return new Response(JSON.stringify({
-                                'code': 500,
-                                'message': `url path parse failed: ${error}`,
-                                'timestamp': util.getTimestamp(),
-                            }), {
-                                status: 500,
-                                headers: {
-                                    'content-type': 'application/json',
-                                }
-                            })
-                        }
                     } else {
                         searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
 
                         if (pathParts.length === 3) {
-                            requestBody.body = pathParts[2]
+                            requestBody.body = decodePathSegment(pathParts[2])
                         } else if (pathParts.length === 4) {
-                            requestBody.title = pathParts[2]
-                            requestBody.body = pathParts[3]
+                            requestBody.title = decodePathSegment(pathParts[2])
+                            requestBody.body = decodePathSegment(pathParts[3])
                         } else if (pathParts.length === 5) {
-                            requestBody.title = pathParts[2]
-                            requestBody.subtitle = pathParts[3]
-                            requestBody.body = pathParts[4]
+                            requestBody.title = decodePathSegment(pathParts[2])
+                            requestBody.subtitle = decodePathSegment(pathParts[3])
+                            requestBody.body = decodePathSegment(pathParts[4])
                         } else if (pathParts.length > 5) {
                             return new Response(JSON.stringify({
                                 'code': 404,
@@ -166,42 +141,13 @@ async function handleRequest(request, env, ctx) {
                                 }
                             })
                         }
-
-                        try {
-                            if (requestBody.title) {
-                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.subtitle) {
-                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.body) {
-                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.markdown) {
-                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\+', '%20'))
-                            }
-                        } catch (error) {
-                            return new Response(JSON.stringify({
-                                'code': 500,
-                                'message': `url path parse failed: ${error}`,
-                                'timestamp': util.getTimestamp(),
-                            }), {
-                                status: 500,
-                                headers: {
-                                    'content-type': 'application/json',
-                                }
-                            })
-                        }
                     }
 
                     if (requestBody.device_keys && typeof requestBody.device_keys === 'string') {
                         if (requestBody.device_keys.startsWith('[') || requestBody.device_keys.endsWith(']')) {
                             requestBody.device_keys = JSON.parse(requestBody.device_keys)
                         } else {
-                            requestBody.device_keys = (decodeURIComponent(requestBody.device_keys).trim()).split(',').map(item => item.replace(/['"]/g, '').trim())
+                            requestBody.device_keys = requestBody.device_keys.trim().split(',').map(item => item.replace(/['"]/g, '').trim())
                         }
 
                         if (typeof requestBody.device_keys === 'string') {
