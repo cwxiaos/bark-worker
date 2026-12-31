@@ -16,8 +16,13 @@ class FakeD1Database {
     }
 
     async run(query) {
-        if (query.includes('SELECT `token` FROM `devices`')) {
-            return { results: [{ token: 'test-device-token' }] }
+        if (query.includes('SELECT `token`, `device_type` FROM `devices`')) {
+            return {
+                results: [{
+                    token: 'test-device-token',
+                    device_type: 'ios',
+                }],
+            }
         }
 
         if (query.includes('SELECT `token`, `time` FROM `authorization`')) {
