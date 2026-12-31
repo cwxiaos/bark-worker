@@ -4,6 +4,204 @@ export default {
     }
 }
 
+// Modified from https://itty.dev/itty-router/routers/router
+class Router {
+    #base
+    #routes = []
+    #before
+    #onError
+    #after
+
+    constructor({ base = "", before = [], catch: onError, finally: after = [] } = {}) {
+        this.#base = base
+        this.#before = before
+        this.#onError = onError
+        this.#after = after
+
+        return new Proxy(this, {
+            get: (target, prop, receiver) => {
+                if (typeof prop !== "string" || prop === "then" || prop in target) {
+                    return Reflect.get(target, prop, receiver)
+                }
+
+                return (path, ...handlers) => {
+                    target.#add(prop, path, handlers)
+                    return receiver
+                }
+            }
+        })
+    }
+
+    #add(method, path, handlers) {
+        const formattedPath = (this.#base + path).replace(/\/+(\/|$)/g, "$1")
+        const regex = RegExp(
+            `^${formattedPath
+                .replace(/(\/?\.?):(\w+)\+/g, "($1(?<$2>[^]+))")
+                .replace(/(\/?\.?):(\w+)/g, "($1(?<$2>[^$1/]+?))")
+                .replace(/\./g, "\\.")
+                .replace(/(\/?)\*/g, "($1.*)?")}/*$`
+        )
+
+        this.#routes.push([method.toUpperCase(), regex, handlers, formattedPath])
+    }
+
+    async #dispatch(request, url, args) {
+        for (const middleware of this.#before) {
+            const response = await middleware(request.proxy ?? request, ...args)
+            if (response != null) { return response }
+        }
+
+        for (const [method, regex, handlers, rawPath] of this.#routes) {
+            if (method !== request.method && method !== "ALL") { continue }
+
+            const match = url.pathname.match(regex)
+            if (!match) { continue }
+
+            request.params = match.groups || {}
+            request.route = rawPath
+
+            for (const handler of handlers) {
+                const response = await handler(request.proxy ?? request, ...args)
+                if (response != null) { return response }
+            }
+        }
+    }
+
+    fetch = async (request, ...args) => {
+        let response
+        const url = new URL(request.url)
+        const query = request.query = { __proto__: null }
+
+        for (const [key, value] of url.searchParams) {
+            query[key] = query[key] ? [].concat(query[key], value) : value
+        }
+
+        try {
+            response = await this.#dispatch(request, url, args)
+        } catch (error) {
+            if (!this.#onError) { throw error }
+            response = await this.#onError(error, request.proxy ?? request, ...args)
+        }
+
+        try {
+            for (const finalize of this.#after) {
+                response = await finalize(response, request.proxy ?? request, ...args) ?? response
+            }
+        } catch (error) {
+            if (!this.#onError) { throw error }
+            response = await this.#onError(error, request.proxy ?? request, ...args)
+        }
+
+        return response
+    }
+}
+
+class Middleware {
+    constructor() {}
+
+    basicAuth = (request, { basicAuth }) => {
+        if (!util.validateBasicAuth(request, basicAuth)) {
+            return new Response('Unauthorized', {
+                status: 401,
+                headers: {
+                    'content-type': 'text/plain',
+                    'WWW-Authenticate': 'Basic realm="Bark"',
+                }
+            })
+        }
+    }
+}
+
+const middleware = new Middleware()
+const router = new Router()
+
+router
+    .all('/', (request, { realPathname }) => {
+        if (realPathname !== '/') {
+            return undefined
+        }
+        return new Response('ok', {
+            status: 200,
+            headers: {
+                'content-type': 'text/plain',
+            }
+        })
+    })
+    .all('/register', async (request, { handler, searchParams }) => {
+        const contentType = request.headers.get('content-type') || ''
+        let requestBody = {}
+
+        try {
+            if (contentType.includes('application/json')) {
+                const body = await request.json()
+                Object.keys(body).forEach((key) => { requestBody[key.toLowerCase()] = body[key] })
+            } else if (contentType.includes('application/x-www-form-urlencoded')) {
+                const formData = await request.formData()
+                formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
+            } else {
+                searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
+            }
+        } catch (error) {
+            return new Response(JSON.stringify({
+                'code': 400,
+                'message': `request bind failed: ${error}`,
+                'timestamp': util.getTimestamp(),
+            }), {
+                status: 400,
+                headers: {
+                    'content-type': 'application/json',
+                }
+            })
+        }
+
+        return handler.register(requestBody)
+    })
+    .all('/register/:key/*', (request, { handler }) => {
+        return handler.registerCheck(request.params.key)
+    })
+    .all('/ping', (request, { handler, searchParams }) => {
+        return handler.ping(searchParams)
+    })
+    .all('/healthz', (request, { handler, searchParams }) => {
+        return handler.healthz(searchParams)
+    })
+    .all('/info', middleware.basicAuth, (request, { handler, searchParams }) => {
+        return handler.info(searchParams)
+    })
+    .all('/mcp', middleware.basicAuth, (request, { handler }) => {
+        return handler.mcp(request, undefined)
+    })
+    .all('/mcp/:sessionId/*', middleware.basicAuth, (request, { handler }) => {
+        return handler.mcp(request, request.params.sessionId)
+    })
+    .all('/push', middleware.basicAuth, (request, { handler, realPathname, searchParams }) => {
+        return handler.handlePush(request, realPathname, searchParams)
+    })
+    .all('/:device_key', middleware.basicAuth, (request, { handler, realPathname, searchParams }) => {
+        return handler.handlePush(request, realPathname, searchParams)
+    })
+    .all('/:device_key/:body', middleware.basicAuth, (request, { handler, realPathname, searchParams }) => {
+        return handler.handlePush(request, realPathname, searchParams)
+    })
+    .all('/:device_key/:title/:body', middleware.basicAuth, (request, { handler, realPathname, searchParams }) => {
+        return handler.handlePush(request, realPathname, searchParams)
+    })
+    .all('/:device_key/:title/:subtitle/:body', middleware.basicAuth, (request, { handler, realPathname, searchParams }) => {
+        return handler.handlePush(request, realPathname, searchParams)
+    })
+    .all('*', (request, { realPathname }) => {
+        return new Response(JSON.stringify({
+            'code': 404,
+            'message': `Cannot ${request.method} ${realPathname}`,
+            'timestamp': util.getTimestamp(),
+        }), {
+            status: 404,
+            headers: {
+                'content-type': 'application/json',
+            }
+        })
+    })
+
 async function handleRequest(request, env, ctx) {
     const allowNewDevice = env.ALLOW_NEW_DEVICE !== undefined ? (env.ALLOW_NEW_DEVICE === 'false' ? false : Boolean(env.ALLOW_NEW_DEVICE)) : true
     const allowQueryNums = env.ALLOW_QUERY_NUMS !== undefined ? (env.ALLOW_QUERY_NUMS === 'false' ? false : Boolean(env.ALLOW_QUERY_NUMS)) : true
@@ -15,283 +213,21 @@ async function handleRequest(request, env, ctx) {
 
     const { searchParams, pathname } = new URL(request.url)
     const handler = new Handler(db, { allowNewDevice, allowQueryNums })
-    const realPathname = pathname.replace((new RegExp('^' + rootPath.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'))), '/')
+    const realPathname = pathname.replace(new RegExp('^' + rootPath.replace(/\/+$/, '').replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '(?=/|$)'), '') || '/'
 
-    switch (realPathname) {
-        case '/register': {
-            const contentType = request.headers.get('content-type') || ''
-            let requestBody = {}
-            
-            try {
-                if (contentType.includes('application/json')) {
-                    const body = await request.json()
-                    Object.keys(body).forEach(key => { requestBody[key.toLowerCase()] = body[key] })
-                } else if (contentType.includes('application/x-www-form-urlencoded')) {
-                    const formData = await request.formData()
-                    formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
-                } else {
-                    searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
-                }
-            } catch (error) {
-                return new Response(JSON.stringify({
-                    'code': 400,
-                    'message': `request bind failed: ${error}`,
-                    'timestamp': util.getTimestamp(),
-                }), {
-                    status: 400,
-                    headers: {
-                        'content-type': 'application/json',
-                    }
-                })
-            }
-
-            return handler.register(requestBody)
-        }
-        case '/ping': {
-            return handler.ping(searchParams)
-        }
-        case '/healthz': {
-            return handler.healthz(searchParams)
-        }
-        case '/info': {
-            if (!util.validateBasicAuth(request, basicAuth)) {
-                return new Response('Unauthorized', {
-                    status: 401,
-                    headers: {
-                        'content-type': 'text/plain',
-                        'WWW-Authenticate': 'Basic realm="Bark"',
-                    }
-                })
-            }
-            return handler.info(searchParams)
-        }
-        case '/mcp': {
-            if (!util.validateBasicAuth(request, basicAuth)) {
-                return new Response('Unauthorized', {
-                    status: 401,
-                    headers: {
-                        'content-type': 'text/plain',
-                        'WWW-Authenticate': 'Basic realm="Bark"',
-                    }
-                })
-            }
-            return handler.mcp(request, undefined)
-        }
-        default: {
-            const pathParts = realPathname.split('/')
-
-            if (pathParts[1]) {
-                if (pathParts[1] === 'register') {
-                    return handler.registerCheck(pathParts[2])
-                }
-
-                if (!util.validateBasicAuth(request, basicAuth)) {
-                    return new Response('Unauthorized', {
-                        status: 401,
-                        headers: {
-                            'content-type': 'text/plain',
-                            'WWW-Authenticate': 'Basic',
-                        }
-                    })
-                }
-
-                if (pathParts[1] === 'mcp') {
-                    return handler.mcp(request, pathParts[2])
-                }
-
-                const contentType = request.headers.get('content-type') || ''
-                let requestBody = {}
-
-                try {
-                    if (contentType.includes('application/json')) {
-                        requestBody = await request.json()
-
-                        requestBody = Object.keys(requestBody).reduce((obj, key) => {
-                            obj[key.toLowerCase()] = requestBody[key]
-                            return obj
-                        }, {})
-                    } else if (contentType.includes('application/x-www-form-urlencoded')) {
-                        const formData = await request.formData()
-                        formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
-
-                        try {
-                            if (requestBody.title) {
-                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.subtitle) {
-                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.body) {
-                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.markdown) {
-                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\+', '%20'))
-                            }
-                        } catch (error) {
-                            return new Response(JSON.stringify({
-                                'code': 500,
-                                'message': `url path parse failed: ${error}`,
-                                'timestamp': util.getTimestamp(),
-                            }), {
-                                status: 500,
-                                headers: {
-                                    'content-type': 'application/json',
-                                }
-                            })
-                        }
-                    } else {
-                        searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
-
-                        if (pathParts.length === 3) {
-                            requestBody.body = pathParts[2]
-                        } else if (pathParts.length === 4) {
-                            requestBody.title = pathParts[2]
-                            requestBody.body = pathParts[3]
-                        } else if (pathParts.length === 5) {
-                            requestBody.title = pathParts[2]
-                            requestBody.subtitle = pathParts[3]
-                            requestBody.body = pathParts[4]
-                        } else if (pathParts.length > 5) {
-                            return new Response(JSON.stringify({
-                                'code': 404,
-                                'message': `Cannot ${request.method} ${realPathname}`,
-                                'timestamp': util.getTimestamp(),
-                            }), {
-                                status: 404,
-                                headers: {
-                                    'content-type': 'application/json',
-                                }
-                            })
-                        }
-
-                        try {
-                            if (requestBody.title) {
-                                requestBody.title = decodeURIComponent(requestBody.title.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.subtitle) {
-                                requestBody.subtitle = decodeURIComponent(requestBody.subtitle.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.body) {
-                                requestBody.body = decodeURIComponent(requestBody.body.replaceAll('\+', '%20'))
-                            }
-
-                            if (requestBody.markdown) {
-                                requestBody.markdown = decodeURIComponent(requestBody.markdown.replaceAll('\+', '%20'))
-                            }
-                        } catch (error) {
-                            return new Response(JSON.stringify({
-                                'code': 500,
-                                'message': `url path parse failed: ${error}`,
-                                'timestamp': util.getTimestamp(),
-                            }), {
-                                status: 500,
-                                headers: {
-                                    'content-type': 'application/json',
-                                }
-                            })
-                        }
-                    }
-
-                    if (requestBody.device_keys && typeof requestBody.device_keys === 'string') {
-                        if (requestBody.device_keys.startsWith('[') || requestBody.device_keys.endsWith(']')) {
-                            requestBody.device_keys = JSON.parse(requestBody.device_keys)
-                        } else {
-                            requestBody.device_keys = (decodeURIComponent(requestBody.device_keys).trim()).split(',').map(item => item.replace(/['"]/g, '').trim())
-                        }
-
-                        if (typeof requestBody.device_keys === 'string') {
-                            requestBody.device_keys = [requestBody.device_keys]
-                        }
-                    }
-                } catch (error) {
-                    return new Response(JSON.stringify({
-                        'code': 400,
-                        'message': `request bind failed: ${error}`,
-                        'timestamp': util.getTimestamp(),
-                    }), {
-                        status: 400,
-                        headers: {
-                            'content-type': 'application/json',
-                        }
-                    })
-                }
-
-                if (requestBody.device_keys && requestBody.device_keys.length > 0) {
-                    return new Response(JSON.stringify({
-                        'code': 200,
-                        'message': 'success',
-                        'data': await Promise.all(requestBody.device_keys.map(async (device_key) => {
-                            if (!device_key) {
-                                return {
-                                    code: 400,
-                                    message: 'device key is empty',
-                                    device_key: device_key,
-                                }
-                            }
-
-                            const response = await handler.push({ ...requestBody, device_key })
-                            const responseBody = await response.json()
-                            return {
-                                code: response.status,
-                                message: responseBody.message,
-                                device_key: device_key,
-                            }
-                        })),
-                        'timestamp': util.getTimestamp(),
-                    }), {
-                        status: 200,
-                        headers: {
-                            'content-type': 'application/json',
-                        }
-                    })
-                }
-
-                if (realPathname != '/push') {
-                    requestBody.device_key = pathParts[1]
-                }
-
-                if (!requestBody.device_key) {
-                    return new Response(JSON.stringify({
-                        'code': 400,
-                        'message': 'device key is empty',
-                        'timestamp': util.getTimestamp(),
-                    }), {
-                        status: 400,
-                        headers: {
-                            'content-type': 'application/json',
-                        }
-                    })
-                }
-
-                return handler.push(requestBody)
-            }
-
-            if (realPathname === '/') {
-                return new Response('ok', {
-                    status: 200,
-                    headers: {
-                        'content-type': 'text/plain',
-                    }
-                })
-            }
-
-            return new Response(JSON.stringify({
-                'code': 404,
-                'message': `Cannot ${request.method} ${realPathname}`,
-                'timestamp': util.getTimestamp(),
-            }), {
-                status: 404,
-                headers: {
-                    'content-type': 'application/json',
-                }
-            })
-        }
+    let routedRequest = request
+    if (realPathname !== pathname) {
+        const routedUrl = new URL(request.url)
+        routedUrl.pathname = realPathname
+        routedRequest = new Request(routedUrl, request)
     }
+
+    return router.fetch(routedRequest, {
+        handler,
+        basicAuth,
+        realPathname,
+        searchParams,
+    })
 }
 
 class Handler {
@@ -643,6 +579,118 @@ class Handler {
                     }
                 })
             }
+        }
+
+        this.handlePush = async (request, realPathname, searchParams) => {
+            const contentType = request.headers.get('content-type') || ''
+            let requestBody = {}
+
+            try {
+                if (contentType.includes('application/json')) {
+                    const body = await request.json()
+                    Object.keys(body).forEach((key) => { requestBody[key.toLowerCase()] = body[key] })
+                } else if (contentType.includes('application/x-www-form-urlencoded')) {
+                    const formData = await request.formData()
+                    formData.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
+                } else {
+                    searchParams.forEach((value, key) => { requestBody[key.toLowerCase()] = value })
+
+                    try {
+                        for (const field of ['title', 'subtitle', 'body']) {
+                            if (request.params[field] !== undefined) {
+                                requestBody[field] = decodeURIComponent(request.params[field].replaceAll('+', '%20'))
+                            }
+                        }
+                    } catch (error) {
+                        return new Response(JSON.stringify({
+                            'code': 500,
+                            'message': `url path parse failed: ${error}`,
+                            'timestamp': util.getTimestamp(),
+                        }), {
+                            status: 500,
+                            headers: {
+                                'content-type': 'application/json',
+                            }
+                        })
+                    }
+
+                    if (!request.params.device_key && realPathname !== '/push') {
+                        requestBody.device_key = 'push'
+                    }
+                }
+
+                if (requestBody.device_keys && typeof requestBody.device_keys === 'string') {
+                    if (requestBody.device_keys.startsWith('[') || requestBody.device_keys.endsWith(']')) {
+                        requestBody.device_keys = JSON.parse(requestBody.device_keys)
+                    } else {
+                        requestBody.device_keys = requestBody.device_keys.trim().split(',').map((item) => { return item.replace(/['"]/g, '').trim() })
+                    }
+
+                    if (typeof requestBody.device_keys === 'string') {
+                        requestBody.device_keys = [requestBody.device_keys]
+                    }
+                }
+            } catch (error) {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': `request bind failed: ${error}`,
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            if (requestBody.device_keys && requestBody.device_keys.length > 0) {
+                return new Response(JSON.stringify({
+                    'code': 200,
+                    'message': 'success',
+                    'data': await Promise.all(requestBody.device_keys.map(async (device_key) => {
+                        if (!device_key) {
+                            return {
+                                code: 400,
+                                message: 'device key is empty',
+                                device_key,
+                            }
+                        }
+
+                        const response = await this.push({ ...requestBody, device_key })
+                        const responseBody = await response.json()
+                        return {
+                            code: response.status,
+                            message: responseBody.message,
+                            device_key,
+                        }
+                    })),
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 200,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            if (request.params.device_key) {
+                requestBody.device_key = request.params.device_key
+            }
+
+            if (!requestBody.device_key) {
+                return new Response(JSON.stringify({
+                    'code': 400,
+                    'message': 'device key is empty',
+                    'timestamp': util.getTimestamp(),
+                }), {
+                    status: 400,
+                    headers: {
+                        'content-type': 'application/json',
+                    }
+                })
+            }
+
+            return this.push(requestBody)
         }
 
         this.mcp = async (request, deviceKey) => {
