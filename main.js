@@ -472,6 +472,7 @@ class Handler {
             const _delete = parameters.delete || undefined
             const markdown = parameters.markdown || undefined
             const ttl = parameters.ttl || undefined
+            const soundUrl = parameters.soundurl || undefined
 
             // https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification
             const aps = {
@@ -528,6 +529,7 @@ class Handler {
                 'delete': _delete,
                 'markdown': markdown,
                 'ttl': ttl,
+                'soundUrl': soundUrl,
             }
 
             const apns = new APNs(db)

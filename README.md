@@ -21,7 +21,7 @@ English | **[中文文档](README.zh.md)**
 <!-- > [!CAUTION]
 > For D1 Alpha Users: On August 1, 2024, D1 alpha databases will stop accepting live SQL queries. See [Migration Guide](https://developers.cloudflare.com/d1/platform/alpha-migration/) -->
 
-Bark-Worker is a [Bark-Server](https://github.com/Finb/bark-server) implenmention on Cloudflare Worker. It provides privacy-aware users with a cheap and private bark backend. 
+Bark-Worker is a [Bark-Server](https://github.com/Finb/bark-server) implemention on Cloudflare Worker. It provides privacy-aware users with a cheap and private bark backend. 
 
 ### What is [Bark](https://github.com/Finb/Bark)?
 [Bark](https://github.com/Finb/Bark) is an iOS App which allows you to push customed notifications to your iPhone.
