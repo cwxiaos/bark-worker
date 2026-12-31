@@ -110,10 +110,63 @@ class Middleware {
             })
         }
     }
+
+    corsPreflight = (request) => {
+        if (request.method === 'OPTIONS') {
+            return new Response(null, { status: 204 })
+        }
+    }
+
+    cors = (response, request) => {
+        if (!response) {
+            return response
+        }
+
+        const origin = request.headers.get('Origin')
+        if (!origin) {
+            return response
+        }
+
+        response.headers.set('Access-Control-Allow-Origin', '*')
+
+        if (request.method === 'OPTIONS') {
+            response.headers.set('Access-Control-Allow-Methods', 'GET,POST,HEAD,PUT,DELETE,PATCH')
+
+            const requestHeaders = request.headers.get('Access-Control-Request-Headers')
+            if (requestHeaders) {
+                response.headers.set('Access-Control-Allow-Headers', requestHeaders)
+            }
+
+            response.headers.append('Vary', 'Origin')
+            response.headers.append('Vary', 'Access-Control-Request-Method')
+            response.headers.append('Vary', 'Access-Control-Request-Headers')
+        } else {
+            response.headers.append('Vary', 'Origin')
+            response.headers.set('Access-Control-Expose-Headers', 'Mcp-Session-Id')
+        }
+
+        return response
+    }
 }
 
 const middleware = new Middleware()
-const router = new Router()
+
+const router = new Router({
+    before: [middleware.corsPreflight],
+    catch: (error) => {
+        return new Response(JSON.stringify({
+            'code': 500,
+            'message': `${error}`,
+            'timestamp': util.getTimestamp(),
+        }), {
+            status: 500,
+            headers: {
+                'content-type': 'application/json',
+            }
+        })
+    },
+    finally: [middleware.cors],
+})
 
 router
     .all('/', (request, { realPathname }) => {
@@ -128,7 +181,7 @@ router
         })
     })
     .all('/register', async (request, { handler, searchParams }) => {
-        const contentType = request.headers.get('content-type') || ''
+        const contentType = (request.headers.get('content-type') || '').toLowerCase()
         let requestBody = {}
 
         try {
@@ -232,10 +285,10 @@ async function handleRequest(request, env, ctx) {
 
 class Handler {
     constructor(db, options) {
-        this.version = 'v2.3.6'
-        this.build = '2026-11-29 00:25:39'
+        this.version = 'v2.3.7'
+        this.build = '2027-01-01 01:11:21'
         this.arch = 'js'
-        this.commit = '1708a0ff9a1153c5570402970f4373ae938f700b'
+        this.commit = '10557e0d9cfaa43277066099ae23234bcb2b831e'
         this.allowNewDevice = options.allowNewDevice
         this.allowQueryNums = options.allowQueryNums
 
